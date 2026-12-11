@@ -39,13 +39,19 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} ${SHAR_ARCH} -g -fno-strict-aliasing ${SHAR_
 set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${SHAR_ARCH} -g -std=gnu++98 -fpermissive -fno-strict-aliasing ${SHAR_WARN}")
 # __FILE__ (assert text) relative to the source root: no home directory in shipped binaries
 add_compile_options("-fmacro-prefix-map=${CMAKE_SOURCE_DIR}/=")
+# GNU ld hides static-archive symbols with --exclude-libs; lld (e.g. zig cc) rejects it, so lld toolchains set SHAR_NO_EXCLUDE_LIBS
+option(SHAR_NO_EXCLUDE_LIBS "Drop -Wl,--exclude-libs,ALL (lld-based linkers reject it)" OFF)
+set(SHAR_EXCLUDE_LIBS_FLAG "-Wl,--exclude-libs,ALL")
+if(SHAR_NO_EXCLUDE_LIBS)
+  set(SHAR_EXCLUDE_LIBS_FLAG "")
+endif()
 # static C++ runtime + no exported runtime symbols: the game's own operator new must not leak into
 # shared libraries (GPU drivers) the way it would by default on ELF (see SHAR_LOCAL in msvc_compat.h)
 # macOS: dyld binds libraries' operator new to an executable's exported one (weak-def coalescing), so unexport it
 if(APPLE)
 set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,-unexported_symbols_list,${CMAKE_SOURCE_DIR}/port/compat/macos/srr2.unexported")
 else()
-set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${SHAR_ARCH} -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL")
+set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} ${SHAR_ARCH} -static-libstdc++ -static-libgcc ${SHAR_EXCLUDE_LIBS_FLAG}")
 # the game's operator new/delete stay out of the dynamic symbol table (port/compat/srr2.map)
 set(CMAKE_EXE_LINKER_FLAGS "${CMAKE_EXE_LINKER_FLAGS} -Wl,--version-script=${CMAKE_SOURCE_DIR}/port/compat/srr2.map")
 endif()
@@ -93,7 +99,7 @@ add_library(shar_glslang SHARED port/third_party/glslang/SPIRV/GlslangToSpv.cpp 
 target_compile_options(shar_glslang PRIVATE -std=c++17 -O2 -g0 -w -fvisibility=hidden)
 target_include_directories(shar_glslang PRIVATE port/third_party/glslang port/third_party/glslang/generated)
 if(NOT APPLE)
-target_link_options(shar_glslang PRIVATE ${SHAR_ARCH} -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL -Wl,--version-script=${CMAKE_SOURCE_DIR}/port/third_party/glslang/shar_glslang.map)
+target_link_options(shar_glslang PRIVATE ${SHAR_ARCH} -static-libstdc++ -static-libgcc ${SHAR_EXCLUDE_LIBS_FLAG} -Wl,--version-script=${CMAKE_SOURCE_DIR}/port/third_party/glslang/shar_glslang.map)
 endif()
 target_link_libraries(shar_glslang PRIVATE pthread)
 add_compile_definitions(RAD_WIN32 RAD_LINUX LINUX RAD_PC PDDI_NO_ASM)

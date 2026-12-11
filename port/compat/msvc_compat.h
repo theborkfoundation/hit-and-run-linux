@@ -31,8 +31,8 @@
 /* Symbols that must stay private to the executable. The game replaces the global operator new/delete;
    on Windows that only affects the .exe, but an ELF executable's definition would also replace them
    for every shared library (GPU drivers included). Hidden visibility restores the Windows behaviour. */
-#ifdef __APPLE__
-#define SHAR_LOCAL   /* libc++ rejects hidden operator new: port/compat/macos/srr2.unexported hides them instead */
+#if defined(__APPLE__) || defined(__clang__)
+#define SHAR_LOCAL   /* clang/libc++ rejects hidden operator new (visibility must match the declaration in <new>); the version scripts hide them instead (port/compat/srr2.map, macos/srr2.unexported) */
 #else
 #define SHAR_LOCAL __attribute__((visibility("hidden")))
 #endif

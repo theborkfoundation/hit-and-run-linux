@@ -49,6 +49,88 @@ then starts it. Your original install is never written to. Add `--no-build` to s
 mod, or game options such as `skipfe` (straight into Level 1), `bonus` (Bonus Game unlocked) or `console`
 (developer console on the ` key; type `help`).
 
+## Building from source
+
+Two verified recipes: native Linux x86-64, and Linux arm64 cross-compiled with Zig.
+Both produce `srr2` plus `libshar_glslang.so` (the GLSL→SPIR-V helper the Vulkan renderer
+loads); the runtime libraries (SDL2, GL, FFmpeg) and your own PC game data are still needed
+to run the result — see [Running](#running) and `port/package.sh` for the portable bundle
+(x86-64 only).
+
+### Linux x86-64 (native)
+
+Tested on Ubuntu 24.04 with GCC 13:
+
+```bash
+sudo apt install cmake ninja-build python3 build-essential \
+    libsdl2-dev libgl-dev libvulkan-dev libopenal-dev \
+    libavformat-dev libavcodec-dev libswscale-dev \
+    libswresample-dev libavutil-dev
+
+cmake -S . -B build-linux -G Ninja -DSHAR_64BIT=ON -DCMAKE_BUILD_TYPE=Release
+ninja -C build-linux -j"$(nproc)"
+# → build-linux/srr2 (+ build-linux/libshar_glslang.so)
+
+port/play.sh --data "/path/to/The Simpsons - Hit & Run" --no-build   # run it
+./port/package.sh                                                     # → dist/shar-linux-x86_64-<date>.tar.gz
+```
+
+`port/play.sh` without `--no-build` runs the same cmake+ninja steps itself before starting.
+GNU Make works too (`-G "Unix Makefiles"`, `make -j`), but the helper scripts above assume Ninja.
+
+### Linux arm64 (Zig cross-compile)
+
+Tested with Zig 0.17.1 (ziglang.org tarball in `/opt`, `zig` on `PATH`). The cross compiler is
+`zig cc`/`zig c++` (`port/toolchains/aarch64-linux-zig.cmake`), targeting
+`aarch64-linux-gnu.2.39` with zig's bundled libc++.
+
+First prepare an arm64 sysroot — download the Ubuntu arm64 packages and extract them, do **not**
+install `:arm64` packages on the x86-64 host (some, like `python3.12-minimal`, clobber host files):
+
+```bash
+sudo apt install binutils-aarch64-linux-gnu   # aarch64-capable objcopy for the pddigl rename step
+sudo dpkg --add-architecture arm64
+# Ubuntu's main archive is amd64-only; arm64 lives on the ports archive. Add
+# /etc/apt/sources.list.d/arm64-ports.sources (deb822):
+#   Types: deb / URIs: http://ports.ubuntu.com/ubuntu-ports/
+#   Suites: noble noble-updates noble-security
+#   Components: main restricted universe multiverse / Architectures: arm64
+#   Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+sudo apt-get update
+
+mkdir -p arm64-debs
+sudo apt-get install -y --download-only -o Dir::Cache::archives=$PWD/arm64-debs \
+    libc6-dev:arm64 libstdc++-13-dev:arm64 libsdl2-dev:arm64 libgl-dev:arm64 \
+    libegl-dev:arm64 libvulkan-dev:arm64 libopenal-dev:arm64 libavformat-dev:arm64 \
+    libavcodec-dev:arm64 libswscale-dev:arm64 libswresample-dev:arm64 libavutil-dev:arm64
+
+sudo mkdir -p /opt/aarch64-sysroot
+for f in arm64-debs/*.deb; do sudo dpkg -x "$f" /opt/aarch64-sysroot; done
+sudo rm -rf /opt/aarch64-sysroot/lib && sudo ln -s usr/lib /opt/aarch64-sysroot/lib
+sudo mkdir -p /opt/aarch64-sysroot/host-tools
+sudo ln -sf /usr/bin/aarch64-linux-gnu-objcopy /opt/aarch64-sysroot/host-tools/objcopy
+```
+
+Then build (`host-tools` first on `PATH` so the pddigl `objcopy` step uses the arm64-capable one):
+
+```bash
+PATH=/opt/aarch64-sysroot/host-tools:$PATH \
+cmake -S . -B build-linux-arm64 -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE=port/toolchains/aarch64-linux-zig.cmake \
+    -DSHAR_AARCH64_SYSROOT=/opt/aarch64-sysroot \
+    -DSHAR_64BIT=ON -DCMAKE_BUILD_TYPE=Release
+ninja -C build-linux-arm64 -j"$(nproc)"
+# → build-linux-arm64/srr2 (ARM aarch64) (+ build-linux-arm64/libshar_glslang.so)
+file build-linux-arm64/srr2
+```
+
+Notes: zig's linker (lld) rejects `-Wl,--exclude-libs,ALL`, so the toolchain sets
+`SHAR_NO_EXCLUDE_LIBS=ON` (the version scripts still localize the game's `operator new` and
+glslang's exports). The arm64 build is compile-verified and smoke-tested under
+`qemu-aarch64-static -L /opt/aarch64-sysroot` up to the no-game-data check; a graphical run on
+real arm64 hardware is not yet tested, and `port/package.sh` bundling is x86-64 only.
+The target needs glibc ≥ 2.39 plus arm64 SDL2/GL/FFmpeg at runtime.
+
 Other distributions, Intel Macs, build options and debug switches: see the README on the
 [`dev` branch](https://github.com/zeropaulsy/hit-and-run-linux/tree/dev), where development happens.
 
