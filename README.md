@@ -54,8 +54,9 @@ mod, or game options such as `skipfe` (straight into Level 1), `bonus` (Bonus Ga
 Two verified recipes: native Linux x86-64, and Linux arm64 cross-compiled with Zig.
 Both produce `srr2` plus `libshar_glslang.so` (the GLSL→SPIR-V helper the Vulkan renderer
 loads); the runtime libraries (SDL2, GL, FFmpeg) and your own PC game data are still needed
-to run the result — see [Running](#running) and `port/package.sh` for the portable bundle
-(x86-64 only).
+to run the result — see [Running](#running), `port/package.sh` for the x86-64 portable bundle
+(all runtime libraries included) and `port/package-arm64.sh` for arm64 (only
+`libshar_glslang.so` bundled; SDL2/FFmpeg/GL come from the OS).
 
 ### Linux x86-64 (native)
 
@@ -126,10 +127,12 @@ file build-linux-arm64/srr2
 
 Notes: zig's linker (lld) rejects `-Wl,--exclude-libs,ALL`, so the toolchain sets
 `SHAR_NO_EXCLUDE_LIBS=ON` (the version scripts still localize the game's `operator new` and
-glslang's exports). The arm64 build is compile-verified and smoke-tested under
-`qemu-aarch64-static -L /opt/aarch64-sysroot` up to the no-game-data check; a graphical run on
-real arm64 hardware is not yet tested, and `port/package.sh` bundling is x86-64 only.
-The target needs glibc ≥ 2.39 plus arm64 SDL2/GL/FFmpeg at runtime.
+glslang's exports). The arm64 build is compile-verified, smoke-tested under
+`qemu-aarch64-static -L /opt/aarch64-sysroot`, and run on a real board (Orange Pi Zero 3,
+sway/Wayland, panvk/Mali-G31 through the dynamic-rendering extensions). Package it with
+`port/package-arm64.sh`: the bundle's `lib/` holds only `libshar_glslang.so`; SDL2, FFmpeg,
+GL/EGL and the Vulkan loader/ICDs come from the target OS (runtime packages listed in the
+bundle's `README.txt`), and the target needs glibc ≥ 2.39.
 
 Other distributions, Intel Macs, build options and debug switches: see the README on the
 [`dev` branch](https://github.com/zeropaulsy/hit-and-run-linux/tree/dev), where development happens.
