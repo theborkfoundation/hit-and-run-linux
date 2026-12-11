@@ -163,8 +163,10 @@ static bool HasExtension(VkPhysicalDevice device, const char* name)
     return found;
 }
 
-// a 1.3 device with a queue that draws and presents to the window, the swapchain and push descriptors; discrete GPUs
-// first. SHAR_VK_DEVICE=n picks the n-th device (vulkaninfo --summary order) when it qualifies.
+// a device with dynamic rendering and synchronization2 (Vulkan 1.3 core, or the KHR extensions on a 1.1 device:
+// panvk reports apiVersion 1.0 for Mali-G31 yet implements both), a queue that draws and presents to the window,
+// the swapchain and push descriptors; discrete GPUs first.
+// SHAR_VK_DEVICE=n picks the n-th device (vulkaninfo --summary order) when it qualifies.
 bool pvkCore::PickDevice()
 {
     unsigned n = 0;
@@ -184,8 +186,10 @@ bool pvkCore::PickDevice()
         vkGetPhysicalDeviceProperties(devices[d], &p);
         const char* why = NULL;
         unsigned family = ~0u;
-        if(p.apiVersion < VK_API_VERSION_1_3)
-            why = "Vulkan 1.3 needed";
+        if(p.apiVersion < VK_API_VERSION_1_3 &&
+           !(HasExtension(devices[d], VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME) &&
+             HasExtension(devices[d], VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME)))
+            why = "Vulkan 1.3 needed (or dynamic rendering extensions)";
         else if(!HasExtension(devices[d], VK_KHR_SWAPCHAIN_EXTENSION_NAME))
             why = "no swapchain";
         else if(!HasExtension(devices[d], VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME))
@@ -241,11 +245,22 @@ bool pvkCore::CreateDevice()
     fillModeNonSolid = available.fillModeNonSolid != 0;
     pointPolygons = fillModeNonSolid;
 
+    // dynamic rendering + synchronization2: 1.3 core features, or KHR extensions on a pre-1.3 device
+    bool core13 = properties.apiVersion >= VK_API_VERSION_1_3;
     VkPhysicalDeviceVulkan13Features f13 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
+    VkPhysicalDeviceDynamicRenderingFeaturesKHR fdr = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR };
+    VkPhysicalDeviceSynchronization2FeaturesKHR fs2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR };
     VkPhysicalDeviceFeatures2 query = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
-    query.pNext = &f13;
+    if(core13)
+        query.pNext = &f13;
+    else
+    {
+        query.pNext = &fdr;
+        fdr.pNext = &fs2;
+    }
     vkGetPhysicalDeviceFeatures2(physical, &query);
-    if(!f13.dynamicRendering || !f13.synchronization2)
+    if(!(core13 ? f13.dynamicRendering : fdr.dynamicRendering) ||
+       !(core13 ? f13.synchronization2 : fs2.synchronization2))
     {
         fprintf(stderr, "PDDI: %s lacks dynamic rendering or synchronization2\n", properties.deviceName);
         return false;
@@ -281,22 +296,37 @@ bool pvkCore::CreateDevice()
         fprintf(stderr, "PDDI: %s: no ray queries: low sun shadows only\n", properties.deviceName);
 
     VkPhysicalDeviceVulkan13Features enable13 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
-    enable13.dynamicRendering = VK_TRUE;
-    enable13.synchronization2 = VK_TRUE;
+    VkPhysicalDeviceDynamicRenderingFeaturesKHR enableDr = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_FEATURES_KHR };
+    VkPhysicalDeviceSynchronization2FeaturesKHR enableS2 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SYNCHRONIZATION_2_FEATURES_KHR };
     VkPhysicalDeviceVulkan12Features enable12 = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES };
     VkPhysicalDeviceAccelerationStructureFeaturesKHR enableAs = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR };
     VkPhysicalDeviceRayQueryFeaturesKHR enableRq = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR };
+    VkPhysicalDeviceFeatures2 features = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
+    if(core13)
+    {
+        enable13.dynamicRendering = VK_TRUE;
+        enable13.synchronization2 = VK_TRUE;
+        features.pNext = &enable13;
+    }
+    else
+    {
+        enableDr.dynamicRendering = VK_TRUE;
+        enableS2.synchronization2 = VK_TRUE;
+        enableDr.pNext = &enableS2;
+        features.pNext = &enableDr;
+    }
     if(rayQuery)
     {
         enable12.bufferDeviceAddress = VK_TRUE;
         enableAs.accelerationStructure = VK_TRUE;
         enableRq.rayQuery = VK_TRUE;
-        enable13.pNext = &enable12;
+        if(core13)
+            enable13.pNext = &enable12;
+        else
+            enableS2.pNext = &enable12;
         enable12.pNext = &enableAs;
         enableAs.pNext = &enableRq;
     }
-    VkPhysicalDeviceFeatures2 features = { VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2 };
-    features.pNext = &enable13;
     features.features.textureCompressionBC = bcTextures;
     features.features.samplerAnisotropy = anisotropy;
     features.features.fillModeNonSolid = fillModeNonSolid;
@@ -316,11 +346,16 @@ bool pvkCore::CreateDevice()
     q.queueFamilyIndex = queueFamily;
     q.queueCount = 1;
     q.pQueuePriorities = &priority;
-    const char* extensions[6] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME };
+    const char* extensions[8] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME };
     unsigned extensionCount = 2;
 #ifdef __APPLE__
     extensions[extensionCount++] = VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME;
 #endif
+    if(!core13)
+    {
+        extensions[extensionCount++] = VK_KHR_DYNAMIC_RENDERING_EXTENSION_NAME;
+        extensions[extensionCount++] = VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME;
+    }
     if(rayQuery)
     {
         extensions[extensionCount++] = VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME;
