@@ -153,6 +153,11 @@ The x86-64 binary keeps its symbol table (no `.debug_*` sections, so crash backt
 resolve); the arm64 binary is fully stripped. Both are otherwise the same release configuration
 as the recipes above.
 
+With [just](https://github.com/casey/just) installed (`sudo apt install just`), the `justfile`
+wraps all of the above: `just build`, `just build-minsize`, `just arm64`, `just arm64-minsize`,
+`just run`, `just package`, `just package-arm64`, `just deploy-pi`, `just test-pi`, `just clean`
+(`just --list` shows them all).
+
 Other distributions, Intel Macs, build options and debug switches: see the README on the
 [`dev` branch](https://github.com/zeropaulsy/hit-and-run-linux/tree/dev), where development happens.
 
