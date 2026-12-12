@@ -212,8 +212,9 @@ bool Win32Platform::InitializeWindow( HINSTANCE hInstance )
 // The GL attributes belong to the video subsystem: set them again after it is restarted
 SDL_Window* Win32Platform::CreateGameWindow( bool vulkan )
 {
-    // Pure3D's GL renderer runs on an OpenGL 3.3 core context (pddi/gl/glpipeline.hpp). SHAR_GL_DEBUG=1 asks for a
-    // debug context: the driver's errors and warnings are printed as they happen.
+    // Pure3D's GL renderer runs on an OpenGL 3.3 core context (pddi/gl/glpipeline.hpp), falling back to 3.1
+    // below where that is all the driver offers. SHAR_GL_DEBUG=1 asks for a debug context: the driver's
+    // errors and warnings are printed as they happen.
     SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 3 );
     SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, 3 );
     SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE );
@@ -242,6 +243,27 @@ SDL_Window* Win32Platform::CreateGameWindow( bool vulkan )
     SDL_Window* window = SDL_CreateWindow( ApplicationName,
                                            SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                            x, y, flags );
+    if( window != NULL && !vulkan )
+    {
+        // Some GPUs stop at OpenGL 3.1 core (Mali-G31/Panfrost): probe a 3.3 context here, and if the
+        // driver refuses it (the window itself is created happily), recreate the window asking for 3.1.
+        // The GL pipeline then compiles its shaders as GLSL 1.40 (see CompileShader in glpipeline.cpp).
+        SDL_GLContext probe = SDL_GL_CreateContext( window );
+        if( probe != NULL )
+        {
+            SDL_GL_DeleteContext( probe );
+        }
+        else
+        {
+            fprintf( stderr, "OpenGL 3.3 context unavailable (%s): trying OpenGL 3.1\n", SDL_GetError() );
+            SDL_DestroyWindow( window );
+            SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 3 );
+            SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, 1 );
+            window = SDL_CreateWindow( ApplicationName,
+                                       SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                       x, y, flags );
+        }
+    }
     return window;
 }
 

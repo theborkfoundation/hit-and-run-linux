@@ -221,7 +221,7 @@ bool pglDisplay::InitDisplay(const pddiDisplayInit* init)
         glContext = SDL_GL_CreateContext(window);
         if(!glContext)
         {
-            fprintf(stderr, "PDDI: SDL_GL_CreateContext failed (the game needs OpenGL 3.3): %s\n", SDL_GetError());
+            fprintf(stderr, "PDDI: SDL_GL_CreateContext failed (the game needs an OpenGL 3.1+ core context): %s\n", SDL_GetError());
             return false;
         }
     }

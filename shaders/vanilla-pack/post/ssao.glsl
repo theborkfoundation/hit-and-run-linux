@@ -44,9 +44,9 @@ void main()
     
     n *= sign(dot(n, -p));
 
-    // Fall back to clean bitwise 1D indexing layout compatible with engine parsing
-    ivec2 cell = ivec2(gl_FragCoord.xy) & 3;
-    float noise = (float(ROTATION[(cell.y << 2) + cell.x]) + 0.5) / 16.0;
+    // 4x4 rotation noise, indexed arithmetically (bitwise ops need GLSL 330; this also runs as GLSL 140)
+    ivec2 cell = ivec2(mod(gl_FragCoord.xy, 4.0));
+    float noise = (float(ROTATION[cell.y * 4 + cell.x]) + 0.5) / 16.0;
     
     vec3 helper = mix(vec3(1.0, 0.0, 0.0), vec3(0.0, 0.0, 1.0), step(abs(n.z), 0.9));
     vec3 t = normalize(cross(helper, n));

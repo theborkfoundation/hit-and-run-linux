@@ -62,7 +62,8 @@ after everything. The scene stage only runs when the 3D world was drawn (not in 
 
 ## Writing a pass
 
-A pass is the body of a GLSL 3.30 fragment shader, without a `#version` line. The game puts this in front of it:
+A pass is the body of a GLSL 3.30 fragment shader (compiled as GLSL 1.40 on OpenGL 3.1 contexts — avoid
+bitwise operators, which 1.40 lacks), without a `#version` line. The game puts this in front of it:
 
 ```glsl
 in vec2 vUV;                    // position on the screen: (0,0) bottom left, (1,1) top right
@@ -175,8 +176,9 @@ mod's.
 
 ## Writing one
 
-A material shader is the body of a GLSL 3.30 fragment shader, without a `#version` line, that defines
-`vec4 ShadeMaterial()` and returns the colour (alpha included). The smallest one draws everything as the game would:
+A material shader is the body of a GLSL 3.30 fragment shader (compiled as GLSL 1.40 on OpenGL 3.1 contexts),
+without a `#version` line, that defines `vec4 ShadeMaterial()` and returns the colour (alpha included).
+The smallest one draws everything as the game would:
 
 ```glsl
 vec4 ShadeMaterial()

@@ -28,14 +28,66 @@ pglProgram::~pglProgram()
     // the context is gone by the time the display is destroyed; the driver frees the program with it
 }
 
+// The renderer prefers an OpenGL 3.3 core context, but falls back to 3.1 where that is all the driver
+// offers (Mali-G31/Panfrost): the shared shader sources are written for 330, so on a 3.1 context their
+// "#version 330 core" header is rewritten to "#version 140" here, the single funnel every GL compile
+// goes through. The sources use no other 330-only constructs (the SSAO pack's bitwise ops were rewritten
+// arithmetically for the same reason). The Vulkan pipeline compiles the same sources at 330/460 itself
+// and is unaffected.
+static bool GLAtLeast33()
+{
+    static int s_atLeast33 = -1;
+    if(s_atLeast33 < 0)
+    {
+        s_atLeast33 = 1;
+        const char* version = (const char*)glGetString(GL_VERSION);
+        int major = 0, minor = 0;
+        if(version && sscanf(version, "%d.%d", &major, &minor) == 2)
+            s_atLeast33 = (major > 3 || (major == 3 && minor >= 3)) ? 1 : 0;
+    }
+    return s_atLeast33 != 0;
+}
+
 static GLuint CompileShader(const char* name, GLenum type, const char* header, const char* source)
 {
+    static const char* const kVersion330 = "#version 330 core\n";
+    // malloc, not std::string: this TU's operator new/delete references were renamed to the pddi heap
+    // (malloc/free, see port/compat/pddi_heap.cpp), but libc++ allocates long strings through the game's
+    // operator new -- a std::string here would free a game-heap pointer through free() and corrupt the
+    // glibc heap (observed as a gallium double-free abort on Mali-G31).
+    char* fixed = NULL;
+    const char* useHeader = header;
+    const char* useSource = source;
+    if(!GLAtLeast33())
+    {
+        const char* what = NULL;
+        if(header && strncmp(header, kVersion330, strlen(kVersion330)) == 0)
+            what = header;
+        else if(!header && source && strncmp(source, kVersion330, strlen(kVersion330)) == 0)
+            what = source;
+        if(what)
+        {
+            const char* v140 = "#version 140\n";
+            size_t rest = strlen(what + strlen(kVersion330));
+            fixed = (char*)malloc(strlen(v140) + rest + 1);
+            if(fixed)
+            {
+                strcpy(fixed, v140);
+                strcat(fixed, what + strlen(kVersion330));
+                if(what == header)
+                    useHeader = fixed;
+                else
+                    useSource = fixed;
+            }
+        }
+    }
     GLuint shader = glCreateShader(type);
-    const char* sources[2] = { header, source };
-    if(header)
+    const char* sources[2] = { useHeader, useSource };
+    if(useHeader)
         glShaderSource(shader, 2, sources, NULL);
     else
-        glShaderSource(shader, 1, &source, NULL);
+        glShaderSource(shader, 1, &useSource, NULL);
+    free(fixed);   // glShaderSource copies the strings synchronously
     glCompileShader(shader);
     GLint ok = 0;
     glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
