@@ -35,6 +35,20 @@
 
 #include <main/game.h>
 
+#if defined(RAD_LINUX) && !defined(__APPLE__)
+#include <pthread.h>
+// Linux port: pool allocation/deallocation is reached from both the loading thread and the main
+// thread, and the scan-and-mark in operator new was unsynchronized: two allocations could be handed
+// the same slot (observed: every bonus-mission icon sharing one slot, then a null-DSG crash in
+// ShouldRender during level teardown). Recursive because operator delete calls Deallocate.
+static pthread_mutex_t s_poolMutex = PTHREAD_RECURSIVE_MUTEX_INITIALIZER_NP;
+static void PoolLock() { pthread_mutex_lock( &s_poolMutex ); }
+static void PoolUnlock() { pthread_mutex_unlock( &s_poolMutex ); }
+#else
+static void PoolLock() {}
+static void PoolUnlock() {}
+#endif
+
 //******************************************************************************
 //
 // Global Data, Local Data, Local Classes
@@ -366,6 +380,12 @@ void AnimatedIcon::Reset()
 //=============================================================================
 void AnimatedIcon::ShouldRender( bool shouldRender )
 {
+    // Linux port: an already-deallocated icon (null DSG) has nothing to (un)render; without this
+    // guard, level teardown (BonusMissionInfo::CleanUp) dereferenced the null DSG in WorldScene::Add.
+    if ( mDSGEntity == NULL )
+    {
+        return;
+    }
     if ( shouldRender && !GetFlag( (Flag)RENDERING ) )
     {
         (reinterpret_cast<WorldRenderLayer*>(GetRenderManager()->mpLayer( mRenderLayer )))->pWorldScene()->Add( mDSGEntity );
@@ -409,6 +429,7 @@ void* AnimatedIcon::operator new( size_t size )
     rAssert( sNumAllocated < MAX_ICONS );
 
     void* data = NULL;
+    PoolLock();
     if ( sNumAllocated < MAX_ICONS )
     {
         unsigned int i;
@@ -423,6 +444,7 @@ void* AnimatedIcon::operator new( size_t size )
             }
         }
     }
+    PoolUnlock();
 
     return data;
 }
@@ -439,7 +461,10 @@ void* AnimatedIcon::operator new( size_t size )
 //=============================================================================
 void* AnimatedIcon::operator new( size_t size, GameMemoryAllocator allocator )
 {
-    return new AnimatedIcon();
+    // Linux port: an allocation function must only allocate; the caller's new-expression constructs.
+    // The old "return new AnimatedIcon()" constructed the object here AND again in the caller, and
+    // is where the unsynchronized same-slot handouts came from (see s_poolMutex above).
+    return AnimatedIcon::operator new( size );
 }
 
 //=============================================================================
@@ -457,15 +482,21 @@ void AnimatedIcon::operator delete( void* mem )
     AnimatedIcon* icon = static_cast<AnimatedIcon*>( mem );
 
     unsigned int i;
+    PoolLock();
     for ( i = 0; i < MAX_ICONS; ++i )
     {
         if ( icon == &sAnimatedIconPool[ i ] )
         {
             icon->Deallocate();
+            // Clearing mAllocated here, under the same lock as the allocation scan (instead of in
+            // Deallocate, which the destructor calls first), stops the slot being handed out again
+            // between the destructor's Deallocate and this operator delete's Deallocate.
+            icon->mAllocated = false;
             sNumAllocated--;
             break;
         }
     }
+    PoolUnlock();
 
     rAssert( i < MAX_ICONS );
 }
@@ -604,6 +635,7 @@ bool AnimatedIcon::GetFlag( Flag flag ) const
 //=============================================================================
 void AnimatedIcon::Deallocate()
 {
+    PoolLock();
     if ( mDSGEntity )
     {
         //Scary, scary!
@@ -616,7 +648,10 @@ void AnimatedIcon::Deallocate()
     }
 
     mFlags = 0;
-    mAllocated = false;
+    // mAllocated is cleared by operator delete under the same lock (see there), not here: the
+    // destructor runs Deallocate before operator delete, and clearing it here would let the slot
+    // be handed out again in between, for operator delete's Deallocate to then destroy the new
+    // owner's icon.
 
     mDSGEntity = NULL;
 
@@ -624,6 +659,7 @@ void AnimatedIcon::Deallocate()
     tRefCounted::Release(mAnimIcon.multiController);
     tRefCounted::Release(mAnimIcon.shadowController);
     tRefCounted::Release(mAnimIcon.shadowDrawable);
+    PoolUnlock();
 }
 
 //=============================================================================
