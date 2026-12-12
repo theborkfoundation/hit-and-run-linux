@@ -9,11 +9,13 @@
     {
       "name": "linux-x64-minsize",
       "displayName": "Linux x86-64 MinSizeRel (Ninja)",
-      "description": "Native x86-64 release build optimised for size (-Os, NDEBUG). Same config as build-linux but CMAKE_BUILD_TYPE=MinSizeRel.",
+      "description": "Native x86-64 release build optimised for size (-Os, NDEBUG, no debug info: -g0 overrides the project's unconditional -g). Same config as build-linux but CMAKE_BUILD_TYPE=MinSizeRel.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-linux-minsize",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "MinSizeRel",
+        "CMAKE_C_FLAGS_MINSIZEREL": "-Os -DNDEBUG -g0",
+        "CMAKE_CXX_FLAGS_MINSIZEREL": "-Os -DNDEBUG -g0",
         "SHAR_64BIT": "ON",
         "SHAR_RAD_DEBUG": "OFF"
       }
@@ -21,12 +23,16 @@
     {
       "name": "linux-arm64-zig-minsize",
       "displayName": "Linux arm64 MinSizeRel (Zig cross, Ninja)",
-      "description": "Cross-compile to aarch64-linux-gnu.2.39 with zig cc/c++ via port/toolchains/aarch64-linux-zig.cmake (sysroot: SHAR_AARCH64_SYSROOT or /opt/aarch64-sysroot). Build with the aarch64 objcopy on PATH (see README.md).",
+      "description": "Cross-compile to aarch64-linux-gnu.2.39 with zig cc/c++ via port/toolchains/aarch64-linux-zig.cmake (sysroot: SHAR_AARCH64_SYSROOT or /opt/aarch64-sysroot). Build with the aarch64 objcopy on PATH (see README.md). Linker -s strips the binary because zig cc keeps debug info from the project's bare -g despite a trailing -g0.",
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build-linux-arm64-minsize",
       "toolchainFile": "${sourceDir}/port/toolchains/aarch64-linux-zig.cmake",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "MinSizeRel",
+        "CMAKE_C_FLAGS_MINSIZEREL": "-Os -DNDEBUG -g0",
+        "CMAKE_CXX_FLAGS_MINSIZEREL": "-Os -DNDEBUG -g0",
+        "CMAKE_EXE_LINKER_FLAGS_MINSIZEREL": "-s",
+        "CMAKE_SHARED_LINKER_FLAGS_MINSIZEREL": "-s",
         "SHAR_64BIT": "ON",
         "SHAR_RAD_DEBUG": "OFF"
       }
