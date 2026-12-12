@@ -134,6 +134,25 @@ sway/Wayland, panvk/Mali-G31 through the dynamic-rendering extensions). Package 
 GL/EGL and the Vulkan loader/ICDs come from the target OS (runtime packages listed in the
 bundle's `README.txt`), and the target needs glibc ≥ 2.39.
 
+#### Minimum-size presets
+
+`CMakePresets.json` carries MinSizeRel presets for both recipes above (`-Os`, `NDEBUG`, and no
+debug info — the presets add `-g0` to override the project's unconditional `-g`; the arm64 preset
+also strips at link time with `-s` because zig cc keeps debug info from a bare `-g` despite `-g0`):
+
+```bash
+cmake --preset linux-x64-minsize
+cmake --build --preset linux-x64-minsize          # → build-linux-minsize/srr2 (6.9 MB)
+
+PATH=/opt/aarch64-sysroot/host-tools:$PATH cmake --preset linux-arm64-zig-minsize
+PATH=/opt/aarch64-sysroot/host-tools:$PATH cmake --build --preset linux-arm64-zig-minsize
+# → build-linux-arm64-minsize/srr2 (4.3 MB, stripped)
+```
+
+The x86-64 binary keeps its symbol table (no `.debug_*` sections, so crash backtraces still
+resolve); the arm64 binary is fully stripped. Both are otherwise the same release configuration
+as the recipes above.
+
 Other distributions, Intel Macs, build options and debug switches: see the README on the
 [`dev` branch](https://github.com/zeropaulsy/hit-and-run-linux/tree/dev), where development happens.
 
